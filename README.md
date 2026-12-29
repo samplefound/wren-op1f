@@ -1,4 +1,4 @@
-# Wren
+# Wren × OP-1 Field
 
 Finds a voice for every chord. For the OP-1 Field.
 
