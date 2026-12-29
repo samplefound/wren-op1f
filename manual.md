@@ -6,7 +6,7 @@ Wren puts sixteen chords on the keys and plays them on the synth sound you have 
 
 ![A chord on the wires, with the sixteen chords beside it and the knobs along the foot](pictures/chord.png)
 
-> This is a beta. Update open-field on the install page first: Wren was made with release 0.58, and an older one may leave it out.
+> This is a beta. Update open-field on [the install page](https://lap0573.github.io/open-field/) first: Wren was made with release 0.58, and an older one may leave it out. If you haven't installed open-field yet, read the last chapter first: one wrong key in the install erases the Field.
 
 ## Wake Wren up
 
@@ -56,9 +56,9 @@ Hold a chord and press one of these. You hear the change under your fingers, and
 | White 13 | Voice down, one inversion |
 | White 14 | Voice up, one inversion |
 
-Past the last sus, color or flip, the chord comes back as dealt. With no chord held, voice changes the last one you played, and you hear it the next time.
+Past the last sus, color or flip, the chord comes back as dealt. With no key down, voice changes the last chord you played, and you hear it the next time. That goes for a chord kept by hold too.
 
-A new take puts its row back as dealt. Changing genre, size, deviation or bass puts every chord back, but keeps the inversions.
+A setting with fewer takes can move a row to its last one, and the row stays there when you change back. A new take puts its row back as dealt. Changing genre, size, deviation or bass puts every chord back, but keeps the inversions.
 
 ## Set the feel and the key
 
@@ -84,7 +84,7 @@ Hold `shift` and press black key 9 for the **arp**. The same again closes it.
 
 While this page is up, black key 9 alone turns **hold** on or off. With hold on, a chord plays on after you let go, until you press another.
 
-The arp keeps to the tape's beat while the tape is moving. A chord held through a count-in is heard during the count, and its pattern carries on into the recording.
+The arp keeps to the tape's beat while the tape is moving. If a slow rate or a triplet lands between the beats, which can happen after you switch to the drum and back or load a sound, stop the tape, go back to a bar line and start it again. A chord held through a count-in is heard during the count, and its pattern carries on into the recording.
 
 ## Read the birds
 
@@ -94,12 +94,27 @@ Each wire is an octave and each bird is a note. The bass is the one with ears.
 
 ## What Wren remembers
 
-Your chords, voices, feel, key and arp are kept with each tape.
+Your chords, voices, feel, key and arp are kept with each tape. Open a tape that has never had Wren and it takes the settings you have now, even with the sequencer off.
 
 ## Good to know
 
 - A sampler sound can turn a held chord into a staggered pattern after a few beats, where the sample loops. Hold the same notes with the sequencer off to check.
 - A sound that swells is quieter with the arp on, since each note is short. Turn the gate up, slow the rate or shorten the attack.
 - The synth has six voices, so a big chord can cut off the tail of the one before it.
-- If the Field follows another machine's clock and that clock is stopped, Wren may be silent. This hasn't been tried.
+- If the Field follows another machine's clock and that clock is stopped, Wren may be silent, and a chord held as it stops can keep sounding. Press `sequencer` to switch Wren off. This hasn't been tried.
+- If a computer sends the Field's notes back to it, turn that off, or Wren may take them as keys and leave chords sounding.
 - Found a problem? Say what you pressed, which sound was loaded and which open-field release you have, at [the issues page](https://github.com/samplefound/wren-op1f/issues).
+
+## If the Field won't start
+
+Hold `help`, the speech bubble, as you switch it on, and keep holding until the start screen appears. It starts that one time without packs, so you can delete the pack's file from the `packs` folder in disk mode. On a Mac that takes an MTP program such as OpenMTP.
+
+## Before you install open-field
+
+This is for installing open-field, and for going back to the original firmware. [samplefound.com/wren](https://samplefound.com/wren#op-1) has the steps.
+
+- **Check the OS version before anything else.** It shows as the Field starts, and has to be 1.7.3 or 1.7.3+1. If it shows anything else, don't update yet: read [open-field's guide](https://github.com/LaP0573/open-field/blob/main/docs/guide.md) first, because an update can bring 1.7.6. A Field that has once been on OS 1.7.6 can never take open-field.
+- **Know what can go wrong.** open-field replaces the unit's firmware, which voids the warranty. A write that is interrupted or goes wrong can leave a Field unable to start for good, and bringing one back hasn't been tested.
+- **Keep the copy of your own firmware.** The install saves it as `os-1.7.3-yours.ldr` in the folder you pick on the computer. Keep a second copy somewhere safe, because it is the way back to the original firmware. Skip teenage engineering's updates while you want to keep Wren, since any of them takes open-field off.
+- **Copy your tapes and sounds to a computer first, and play the copies there.** A Mac needs an MTP program such as OpenMTP, and you quit it before the install. On the original firmware, a tape with capitals or more than 12 letters in its name can copy as an empty tape. Putting a whole tape back on a Field hasn't been tested.
+- **One wrong key in the install erases the Field.** Holding `COM` while you switch on opens the bootloader menu. Press 3 there once and wait for the developer menu. In the developer menu, press 2 or 4, and only when open-field's steps ask for that key. Key 1 in the developer menu erases every recording and patch at once, without asking, and key 3 in it resets the calibration. Later in the install you switch the Field off and open these menus again the same way, with `COM` and then 3. Going back to the original firmware uses the same keys. Adding a pack or taking one off needs none of them.
