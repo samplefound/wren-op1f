@@ -1,6 +1,7 @@
 {"changes": [
   {"version": 2, "date": "2026-12-29", "items": [
-    "The arp stays on the tape's beat when you leave Wren and come back, or load a sound, while the tape plays. A tempo change while you're away, and now and then a sound load, can still put a slow rate or a triplet between the beats.",
+    "The arp stays on the tape's beat when you leave Wren and come back, or load a sound, while the tape plays.",
+    "A tempo change while you're away, and now and then a sound load, can still put a slow rate or a triplet between the beats.",
     "If another machine's clock has stopped, letting go of a chord ends it. One let go just as it stops can keep sounding. This hasn't been tried on a Field.",
     "The names under the knobs no longer go blank after Hold is turned on or off."
   ]},
