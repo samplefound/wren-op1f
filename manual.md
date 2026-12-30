@@ -6,7 +6,7 @@ Wren puts sixteen chords on the keys and plays them on the synth sound you have 
 
 ![A chord on the wires, with the sixteen chords beside it and the knobs along the foot](pictures/chord.png)
 
-> This is a beta. Update open-field on [the install page](https://lap0573.github.io/open-field/) first: Wren was made with release 0.58, and an older one may leave it out. If you haven't installed open-field yet, read the last chapter first: one wrong key in the install erases the Field.
+> Update open-field on [the install page](https://lap0573.github.io/open-field/) first: Wren was made with release 0.58, and an older one may leave it out. If you haven't installed open-field yet, read the last chapter first: one wrong key in the install erases the Field.
 
 ## Wake Wren up
 
