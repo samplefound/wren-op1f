@@ -9,6 +9,8 @@
 #include <set>
 #include <string>
 #include <vector>
+static volatile unsigned char counts_in;                  // the unit's own byte: a recording counts in
+#define COUNTS_IN counts_in
 #include "../wren.cpp"
 typedef std::vector<int> V;
 static int fails; static void check(bool ok, const char* what, long got = 0) { if (!ok) fails++; std::printf("%s %s (%ld)\n", ok ? "pass" : "FAIL", what, got); }
@@ -19,13 +21,14 @@ static bool in_tick, in_frame, masked; static int stop_inside = -1; static bool 
 static std::multiset<int> on_notes; struct Hit { double at; int note, vel; }; static std::vector<Hit> heard; static std::string kept; static int not_now, saves, refuse_save;
 extern "C" unsigned op1f_mask() { if (masked) wrong++; masked = true; return 0; } extern "C" void op1f_unmask(unsigned) { masked = false; }
 extern "C" void op1f_log(int, const char*, int, const char*, ...) { if (!in_frame) wrong++; } extern "C" unsigned op1f_ms() { return ms; }
+static bool in_key;                                      // a key may end a note, and begins none
 extern "C" int op1f_note_on(const Op1fCard*, unsigned n, unsigned v, unsigned) {
     if (!in_tick || masked || n > 127 || !v || v > 127 || on_notes.count((int)n)) { wrong++; return 0; }
     on_notes.insert((int)n); ons++; heard.push_back({clock_us, (int)n, (int)v});
     if (stop_inside == 0) { wren_run(0, OP1F_RUN_STOP); on_notes.clear(); stop_inside = -2; } else if (stop_inside > 0) stop_inside--; else if (stop_inside == -2) wrong++;     // nothing may begin after a stop
     return 1;
 }
-extern "C" int op1f_note_off(const Op1fCard*, unsigned n, unsigned) { if (!in_tick || masked || !on_notes.erase((int)n)) { wrong++; return 0; } if (stop_on_off) { stop_on_off = false; wren_run(0, OP1F_RUN_STOP); on_notes.clear(); stop_inside = -2; } return 1; }
+extern "C" int op1f_note_off(const Op1fCard*, unsigned n, unsigned) { if (!(in_tick || in_key) || masked || !on_notes.erase((int)n)) { wrong++; return 0; } if (stop_on_off) { stop_on_off = false; wren_run(0, OP1F_RUN_STOP); on_notes.clear(); stop_inside = -2; } return 1; }
 extern "C" int op1f_page_stand_in(const Op1fCard*, unsigned, void*) { return 1; }
 extern "C" int op1f_value_get(const Op1fCard*, unsigned, unsigned, const char* k, char* out, unsigned room) { if (std::strcmp(k, "wren_op1f")) wrong++; if (not_now) return OP1F_NOT_NOW; if (kept.empty()) return OP1F_NO_FILE; if (kept.size() >= room) return OP1F_TOO_LARGE; std::strcpy(out, kept.c_str()); return (int)kept.size(); }
 extern "C" int op1f_value_set(const Op1fCard*, unsigned, unsigned, const char* k, const char* t) { if (std::strcmp(k, "wren_op1f")) wrong++; if (not_now) return OP1F_NOT_NOW; if (refuse_save) return OP1F_BAD_VALUE; kept = t; saves++; return 0; }
@@ -35,9 +38,15 @@ extern "C" void op1f_paint_block(void*, int x, int y, int w, int h, const unsign
 // ---- the unit ----
 static u32 frames, pulses; static double due; static unsigned leads = OP1F_CLOCK_OWN; static bool shift_down, jumps; static unsigned lead_pulse;
 static void a_frame() { Op1fFrame f = {}; f.bytes = 40; f.frame = frames++; f.ms = ms; f.mode = 7; f.shift = shift_down; f.page = &op1f_card_wren; f.canvas = &f; in_frame = true; wren_frame(&f); in_frame = false; }
-static void a_tick() { Op1fTick t = {}; t.bytes = 32; t.count = pulses++; t.tempo = 12000; t.us = us_now; t.clock = leads; t.pulse = lead_pulse; if (jumps) { t.jumped = 1; jumps = false; } if (leads != OP1F_CLOCK_OWN) lead_pulse = lead_pulse == 47 ? 0 : lead_pulse + 1; clock_us += us_now; in_tick = true; wren_tick(&t); in_tick = false; }
+// The tape: how far it has rolled, in its blocks of 64 frames, whether or not Wren is called
+static double rolled; static unsigned leads_tape = 1; static bool no_tape;       // leads_tape: under another machine's clock, whether the tape plays
+static bool tape_plays() { return leads == OP1F_CLOCK_TAPE || (leads == OP1F_CLOCK_MIDI && leads_tape == 2); }
+static unsigned tempo_now() { return 62500000u / us_now; }
+static void rolls() { if (tape_plays() && !counts_in) rolled += 2756250.0 / tempo_now() / 64; }
+extern "C" int op1f_tape_now(Op1fTapeNow* t) { if (t->bytes != sizeof *t) wrong++; if (no_tape) return 1; t->blocks = (unsigned)rolled; t->place = t->blocks * 64; t->flags = tape_plays() ? OP1F_TAPE_PLAYS | OP1F_TAPE_MOVES : 0; return 0; }
+static void a_tick() { Op1fTick t = {}; t.bytes = 32; t.count = pulses++; t.tempo = tempo_now(); rolls(); t.us = us_now; t.clock = leads; t.pulse = lead_pulse; if (jumps) { t.jumped = 1; jumps = false; } if (leads != OP1F_CLOCK_OWN) lead_pulse = lead_pulse == 47 ? 0 : lead_pulse + 1; clock_us += us_now; in_tick = true; wren_tick(&t); in_tick = false; }
 static void pass(int time_ms) { for (int i = 0; i < time_ms; i += 16) { due += 16000; while (due >= us_now) { due -= us_now; a_tick(); } ms += 16; a_frame(); } }
-static int key(int k, bool down, unsigned host = 0, bool with_shift = false) { Op1fKey e = {}; e.bytes = 32; e.host = host; e.key = k; e.what = down ? OP1F_DOWN : OP1F_UP; e.velocity = 90; e.shift = with_shift; return wren_key(&e); }
+static int key(int k, bool down, unsigned host = 0, bool with_shift = false) { Op1fKey e = {}; e.bytes = 32; e.host = host; e.key = k; e.what = down ? OP1F_DOWN : OP1F_UP; e.velocity = 90; e.shift = with_shift; in_key = true; const int took = wren_key(&e); in_key = false; return took; }
 static void knob(int i, int by, bool shifted_ = false) { Op1fInput e = {}; e.bytes = 40; e.what = OP1F_TURN; e.key = (unsigned)i; e.turn = by * 1024; e.shift = shifted_; e.mine = 1; if (!wren_input(&e)) wrong++; }
 static void stop() { wren_run(0, OP1F_RUN_STOP); on_notes.clear(); }
 

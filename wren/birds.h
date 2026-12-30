@@ -6,6 +6,7 @@
 // an octave. The words, the wires and the sixteen chords are the still picture, drawn again only where they change.
 #pragma once
 #define DRAW_ART "../wren/art.h"
+#define SHORT_STILLS                                        // the arp's Hold is drawn as one
 #include "../pack/draw.h"
 namespace birds {
 using namespace draw;

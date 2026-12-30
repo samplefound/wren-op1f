@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Sample Found
 // The same scripted run of playing on two machines: a computer, and the Blackfin code the compiler wrote, in a
 // simulator. Each prints sums of every note, every pixel painted and every saved text. They must agree, line for line.
+static volatile unsigned char counts_in;
+#define COUNTS_IN counts_in
 #include "../wren.cpp"
 #ifndef SEED
 #define SEED 99
@@ -19,7 +21,7 @@ static u32 clock_() { return 0; }
 static void out(const char* s, int n) { if (write(1, s, n)) {} }
 #endif
 static void say(const char* what, u32 v) { char b[80]; int n = 0; while (what[n]) { b[n] = what[n]; n++; } b[n++] = ' '; for (int i = 28; i >= 0; i -= 4) b[n++] = "0123456789abcdef"[v >> i & 15]; b[n++] = '\n'; out(b, n); }
-extern "C" unsigned op1f_mask() { return 0; } extern "C" void op1f_unmask(unsigned) {} extern "C" void op1f_log(int, const char*, int, const char*, ...) {} extern "C" unsigned op1f_ms() { return 5; }
+extern "C" unsigned op1f_mask() { return 0; } extern "C" void op1f_unmask(unsigned) {} extern "C" void op1f_log(int, const char*, int, const char*, ...) {} extern "C" unsigned op1f_ms();
 extern "C" int op1f_note_on(const Op1fCard*, unsigned n, unsigned v, unsigned) { if (n > 127 || down_[n]) { wrong++; return 0; } down_[n] = 1; ons++; mixin(notes_sum, n * 256 + v); return 1; }
 extern "C" int op1f_note_off(const Op1fCard*, unsigned n, unsigned) { if (n > 127 || !down_[n]) { wrong++; return 0; } down_[n] = 0; mixin(notes_sum, n); return 1; }
 extern "C" int op1f_page_stand_in(const Op1fCard*, unsigned, void*) { return 1; }
@@ -28,9 +30,11 @@ extern "C" int op1f_value_set(const Op1fCard*, unsigned, unsigned, const char*, 
 static u32 summing;                                          // the cycles these sums take, which are no part of the pack's
 extern "C" int op1f_page_hold(const Op1fCard*, unsigned) { return 1; }
 extern "C" void op1f_paint_block(void*, int x, int y, int w, int h, const unsigned short* p, int stride, int key) { const u32 began = clock_(); mixin(paint_sum, (u32)(x * 1000 + y)); mixin(paint_sum, (u32)(w * 1000 + h)); for (int j = 0; j < h; j++, p += stride) for (int i = 0; i < w; i++) if ((int)p[i] != key) mixin(paint_sum, (u32)p[i] + ((u32)i << 16)); summing += clock_() - began; }
-static u32 frames, pulses, beat;
+static u32 frames, pulses, beat, rolled; static bool tape_plays;
+extern "C" int op1f_tape_now(Op1fTapeNow* t) { t->blocks = rolled; t->place = rolled * 64; t->flags = tape_plays ? OP1F_TAPE_PLAYS | OP1F_TAPE_MOVES : 0; return 0; }
+extern "C" unsigned op1f_ms() { return frames * 16; }
 static void a_frame() { Op1fFrameHeld h = {}; Op1fFrame& f = h.frame; f.bytes = sizeof h; h.held = frames > 1; h.picture = frames & 1; f.frame = frames++; f.ms = frames * 16; f.page = &op1f_card_wren; f.canvas = &f; wren_frame(&f); }
-static void a_tick() { Op1fTick t = {}; t.bytes = 32; t.count = pulses++; t.tempo = 12000; t.us = 5208; const u32 part = pulses & 0x3ff; t.clock = part < 400 ? OP1F_CLOCK_OWN : OP1F_CLOCK_TAPE; t.pulse = beat; if (++beat == 48) beat = 0; t.jumped = part == 700; if (t.jumped) beat = 1, t.pulse = 0; wren_tick(&t); }
+static void a_tick() { Op1fTick t = {}; t.bytes = 32; t.count = pulses++; t.tempo = 12000; t.us = 5208; const u32 part = pulses & 0x3ff; t.clock = part < 400 ? OP1F_CLOCK_OWN : OP1F_CLOCK_TAPE; tape_plays = part >= 400; if (tape_plays) rolled += 3 + (pulses & 1); counts_in = part > 950; t.pulse = beat; if (++beat == 48) beat = 0; t.jumped = part == 700; if (t.jumped) beat = 1, t.pulse = 0; wren_tick(&t); }
 int body_() {
     wren_shown(0, OP1F_SHOWN_UP); a_frame(); wren_run(0, OP1F_RUN_ON);
     u32 r = SEED, frame_most = 0, tick_most = 0; bool dn[24] = {};
@@ -39,7 +43,9 @@ int body_() {
         if (!(z & 3)) { dn[k] = !dn[k]; Op1fKey e = {}; e.bytes = 32; e.key = k; e.what = dn[k] ? OP1F_DOWN : OP1F_UP; e.shift = k == 20 && (z >> 17 & 1); wren_key(&e); }
         if (!(z >> 2 & 7)) { Op1fInput e = {}; e.bytes = 40; e.what = OP1F_TURN; e.key = z >> 5 & 3; e.turn = (z >> 7 & 1 ? 1 : -1) * 2048; e.shift = z >> 8 & 1; e.mine = 1; wren_input(&e); }
         if (!(z >> 9 & 255)) wren_changed(OP1F_KEEP_TAPE, 0, OP1F_KEPT_LOADED);
-        for (int j = 0; j < 3; j++) { u32 a = clock_(); a_tick(); a = clock_() - a; if (a > tick_most) tick_most = a; }
+        const int part = i - 90 * (int)draw::udiv((u32)i, 90); if (part == 60) { wren_run(0, OP1F_RUN_STOP); for (int m = 0; m < 128; m++) down_[m] = 0; } if (part == 70) wren_run(0, OP1F_RUN_ON);          // switched off and on; and a clock that stops dead
+        if ((part >= 60 && part < 70) || (part >= 20 && part < 34)) { rolled += 11; beat = (beat + 3) & 31; }
+        else for (int j = 0; j < 3; j++) { u32 a = clock_(); a_tick(); a = clock_() - a; if (a > tick_most) tick_most = a; }
         summing = 0; u32 a = clock_(); a_frame(); a = clock_() - a - summing; if (a > frame_most) frame_most = a;
     }
     say("notes  ", notes_sum); say("painted", paint_sum); say("saved  ", text_sum); say("begun  ", ons); say("refused", wrong);

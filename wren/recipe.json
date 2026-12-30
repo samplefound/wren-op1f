@@ -1,7 +1,7 @@
 {
   "about": "Wren, by Sample Found: sixteen chords under your fingers, played on the synth's own sound, with a page of its own. It needs the base and changes no place of the firmware. AGPL-3.0-only.",
   "name": "Wren",
-  "version": 1,
+  "version": 2,
   "interface": 1,
   "build": "build_wren",
   "sources": ["wren_op1f/wren/wren.cpp", "wren_op1f/wren/wren_card.s"],

@@ -7,6 +7,9 @@ cd "$(dirname "$0")"; HERE="$PWD"; OF="${1:?give the folder of an open-field clo
 CXX=(g++ -w "-Dstatic_assert(...)=" -I"$OF/module"); export ASAN_OPTIONS=detect_leaks=0
 # checked NAME PACK TO [FLAGS]: compiles PACK/test/NAME.cpp, under the memory checks unless told otherwise, and runs it, its lines in TO/NAME.txt
 checked() { "${CXX[@]}" -std=gnu++17 ${4:--g -O1 -fsanitize=address,undefined} "$2/test/$1.cpp" -o "$3/$1" && timeout 300 "$3/$1" > "$3/$1.txt" 2>&1; }
+# extra ROOT TO [FLAGS]: the off-normal cases, with the pack and its stand-in from ROOT. A copy that doesn't compile isn't a fault caught
+EXTRA="$HERE/../checks/wren-op1f-extra.cpp"
+extra() { "${CXX[@]}" -I"$1" -std=gnu++17 ${3:--g -O1 -fsanitize=address,undefined} "$EXTRA" -o "$2/extra" || { echo "FAIL to compile"; return 0; }; timeout 300 "$2/extra" > "$2/extra.txt" 2>&1; }
 pictures() { "${CXX[@]}" -std=gnu++17 -O2 "$1/test/pictures.cpp" -o "$2/pictures" && "$2/pictures" | diff - "$HERE/test/pictures.txt" > /dev/null; }
 echo "== the arp by itself, then the pack played, under the memory checks"
 checked host "$HERE" "$OUT" & PLAYED=$!
@@ -34,6 +37,7 @@ P
         then return 0; fi
         local by=""
         checked arp "$b/wren" "$b" -O1 || by="the arp's checks"
+        [ -n "$by" ] || [ -z "$CASES" ] || extra "$b" "$b" -O1 || by="$(grep -c ^FAIL "$b/extra.txt" || true) of the off-normal cases"
         [ -n "$by" ] || pictures "$b/wren" "$b" || by="the pictures"
         [ -n "$by" ] || checked host "$b/wren" "$b" -O1 || by="$(grep -c ^FAIL "$b/host.txt" || true) of the played checks"
         if [ -n "$by" ]; then echo "caught: $2, by $by"; else echo "NOT CAUGHT: $2"; fi > "$b.said"
@@ -64,7 +68,7 @@ P
     fault "a start seen late loses the bar's first step" arp.h "late = rolling && jumped && at && at <= (u32)LATE;" "late = false;"
     fault "a late take plays its first step twice" arp.h "missed = was != in;" "missed = true;"
     fault "the clock set back for a take not followed" arp.h "if (in != pulse) at = pulse;" "if (in != pulse && !jumped) at = pulse;"
-    fault "a clock from outside not followed" wren.cpp "arps.clock(out.rolling," "arps.clock(false,"
+    fault "a clock from outside not followed" wren.cpp "arps.clock(rolling, jumped, now->pulse);" "arps.clock(false, jumped, now->pulse);"
     fault "a pattern out of its place" wren.cpp "arps.pattern = (u8)(t->arp - 1);" "arps.pattern = (u8)(t->arp % 25);"
     fault "a gate a step short" arp.h "each * gate + 10" "each * (gate - 1) + 10"
     fault "a triplet that isn't" arp.h "{96, 64, 48," "{96, 72, 48,"
@@ -75,6 +79,26 @@ P
     fault "the open bank not named" birds.h "if (n) { solid(26, 182" "if (false) { solid(26, 182"
     fault "a chord's cell not lit" birds.h "if (down) solid(x, y, 32, 37" "if (false) solid(x, y, 32, 37"
     fault "a note that ended leaves its bird" birds.h "g.t = 1; b.on = 0;" "g.t = 1;"
+    [ -f "$EXTRA" ] || echo "the 16 faults that only the off-normal cases show are left out: those cases aren't in this copy"
+    CASES=1; [ ! -f "$EXTRA" ] || {        # what follows shows in the off-normal cases, checks/wren-op1f-extra.cpp
+    fault "come back to, the arp not put in time" wren.cpp "(joins || missed || set_back)" "(missed || set_back)"
+    fault "pulses missed not made up" wren.cpp "(joins || missed || set_back)" "(joins || set_back)"
+    fault "a clock set back from 47 just after play not a start" wren.cpp "(!midi && follows <= (u32)JUST && now->pulse == 0)" "false"
+    fault "a first play the clock says nothing of, missed" wren.cpp "(jumped || (!follows && mark.how == (u32)STOOD && !midi && now->pulse))" "jumped"
+    fault "a clock set back followed" wren.cpp "(joins || missed || set_back)" "(joins || missed)"
+    fault "the clock's word taken over the tape's" wren.cpp "(off <= NEAR && off >= -NEAR)" "true"
+    fault "the tape's word taken over the clock's" wren.cpp "if (tempo_changed || now->clock" "if (false && now->clock"
+    fault "the count-in not waited out" wren.cpp "if (!rolling || !said || counts ||" "if (!rolling || !said ||"
+    fault "a tape that stands not noted" wren.cpp "    note_standing();
+" ""
+    fault "another machine's new start not a start" wren.cpp "(midi && jumped));" "false);"
+    fault "play under another machine's clock taken from its count" wren.cpp "arps.at = (midi || counted)" "arps.at = (counted)"
+    fault "a tape start with no word of a jump" wren.cpp "arp::BEAT - 48 + now->pulse : now->pulse;" "arp::BEAT - 48 + now->pulse : jumped || midi ? now->pulse : arps.at;"
+    fault "a stopped clock leaves a chord on" wren.cpp "if (does < PADS) let_go();" ""
+    fault "a key ends notes with the clock running" wren.cpp "if (op1f_ms() - since < (u32)SILENT) return;" ""
+    fault "a key ends the notes of chords still held" wren.cpp "stay[m >> 5] |= 1u << (m & 31);" ""
+    fault "part of the page not sent again" ../pack/draw.h "top < foot ? (1u << foot) - (1u << top) : 0" "(1u << foot) - (1u << top)"
+    }
     wait || true
     cat "$OUT"/b*.said; ! cat "$OUT"/b*.said | grep -q '^NO' && [ "$(cat "$OUT"/b*.said | grep -c ^caught)" = $N ] || exit 1
     echo "all $N caught"

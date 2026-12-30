@@ -84,7 +84,7 @@ Hold `shift` and press black key 9 for the **arp**. The same again closes it.
 
 While this page is up, black key 9 alone turns **hold** on or off. With hold on, a chord plays on after you let go, until you press another.
 
-The arp keeps to the tape's beat while the tape is moving. If a slow rate or a triplet lands between the beats, which can happen after you switch to the drum and back or load a sound, stop the tape, go back to a bar line and start it again. A chord held through a count-in is heard during the count, and its pattern carries on into the recording.
+While the tape plays, the arp counts from where you pressed play, so start on a bar line. It stays on the beat when you switch to the drum and back or load a sound. If a slow rate or a triplet lands between the beats, which can still happen when the tempo changes while you're away and now and then after a sound load, stop the tape, go back to a bar line and start it again. A chord held through a count-in is heard during the count, and its pattern carries on into the recording.
 
 ## Read the birds
 
@@ -101,7 +101,7 @@ Your chords, voices, feel, key and arp are kept with each tape. Open a tape that
 - A sampler sound can turn a held chord into a staggered pattern after a few beats, where the sample loops. Hold the same notes with the sequencer off to check.
 - A sound that swells is quieter with the arp on, since each note is short. Turn the gate up, slow the rate or shorten the attack.
 - The synth has six voices, so a big chord can cut off the tail of the one before it.
-- If the Field follows another machine's clock and that clock is stopped, Wren may be silent, and a chord held as it stops can keep sounding. Press `sequencer` to switch Wren off. This hasn't been tried.
+- If the Field follows another machine's clock and that clock is stopped, Wren may be silent until it runs again. A chord let go just as it stops can keep sounding: press another chord, or press `sequencer` to switch Wren off. This hasn't been tried on a Field.
 - If a computer sends the Field's notes back to it, turn that off, or Wren may take them as keys and leave chords sounding.
 - Found a problem? Say what you pressed, which sound was loaded and which open-field release you have, at [the issues page](https://github.com/samplefound/wren-op1f/issues).
 

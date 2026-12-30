@@ -3,6 +3,8 @@
 // How long a page takes on a simulated Blackfin, sending it to the display included: the average of 32 frames, and the
 // longest one, in cycles. The unit runs at about 400 MHz, 60 frames a second, and its sound takes a fifth of that when
 // idle and two fifths or more while playing.
+static volatile unsigned char counts_in;
+#define COUNTS_IN counts_in
 #include "../wren.cpp"
 extern "C" { extern const Op1fCard op1f_card_wren OP1F_NAMED("op1f_card_wren"); const Op1fCard op1f_card_wren = {}; }
 static u32 clock_() { u32 c; asm volatile("%0 = cycles;" : "=d"(c)); return c; }
@@ -12,6 +14,7 @@ extern "C" unsigned op1f_mask() { return 0; } extern "C" void op1f_unmask(unsign
 extern "C" int op1f_note_on(const Op1fCard*, unsigned, unsigned, unsigned) { return 1; } extern "C" int op1f_note_off(const Op1fCard*, unsigned, unsigned) { return 1; }
 extern "C" int op1f_page_stand_in(const Op1fCard*, unsigned, void*) { return 1; } extern "C" int op1f_page_hold(const Op1fCard*, unsigned) { return 1; }
 extern "C" int op1f_value_get(const Op1fCard*, unsigned, unsigned, const char*, char*, unsigned) { return OP1F_NO_FILE; } extern "C" int op1f_value_set(const Op1fCard*, unsigned, unsigned, const char*, const char*) { return 0; }
+extern "C" int op1f_tape_now(Op1fTapeNow* t) { t->blocks = t->place = 0; t->flags = 0; return 0; }
 static volatile unsigned short picture[480 * 256];              // columns from the right, 256 apart, as the base writes them
 extern "C" void op1f_paint_block(void*, int x, int y, int w, int h, const unsigned short* p, int stride, int key) {
     for (int c = 0; c < w; c++) { volatile unsigned short* to = picture + ((u32)(479 - (x + c)) << 8) + y; const unsigned short* from = p + c; for (int r = 0; r < h; r++) { unsigned short v = from[r * stride]; if ((int)v != key) to[r] = v; } }

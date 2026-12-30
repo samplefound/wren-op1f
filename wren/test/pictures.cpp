@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+static volatile unsigned char counts_in;
+#define COUNTS_IN counts_in
 #include "../wren.cpp"
 extern "C" { extern const Op1fCard op1f_card_wren OP1F_NAMED("op1f_card_wren"); const Op1fCard op1f_card_wren = {}; }
 static unsigned short two[2][480 * 224], *fb = two[0];      // the display's two pictures, each kept from two frames before as the base keeps them
@@ -15,6 +17,7 @@ extern "C" int op1f_page_stand_in(const Op1fCard*, unsigned, void*) { return 1; 
 extern "C" int op1f_value_get(const Op1fCard*, unsigned, unsigned, const char*, char*, unsigned) { return OP1F_NO_FILE; } extern "C" int op1f_value_set(const Op1fCard*, unsigned, unsigned, const char*, const char*) { return 0; }
 extern "C" void op1f_paint_block(void*, int x, int y, int w, int h, const unsigned short* p, int stride, int key) { for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) if (p[j * stride + i] != key) fb[(y + j) * 480 + x + i] = p[j * stride + i]; }
 
+extern "C" int op1f_tape_now(Op1fTapeNow* t) { t->blocks = t->place = 0; t->flags = 0; return 0; }
 static int n; static void frame(Op1fFrameHeld& f) {          // one frame of the pack, on the picture it takes its turn on
     fb = two[n & 1]; const bool keeps = n % 50 > 3; if (!keeps) std::memset(fb, 0, sizeof two[0]);
     f.held = keeps; f.picture = (unsigned)n & 1; wren_frame(&f.frame); n++;

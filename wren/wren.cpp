@@ -2,12 +2,13 @@
 // Copyright (C) 2026 Sample Found
 // With the additional permission in LICENSE-EXCEPTION.md.
 // Wren, for the OP-1 Field: an open-field pack. A sequencer for the synth, in the unit's own list. Sixteen of the keys
-// play chords on the sound the synth has up. It changes no place of the firmware and names no address of it.
+// play chords on the sound the synth has up. It changes no place of the firmware. Everything goes through the base's
+// interface but one byte it reads, COUNTS_IN.
 //
 // The threads. tick comes on the sequencer's thread, key on any (the audio thread among them), run on another, input on
 // the key thread, frame on the display's. key and input only note what happened. frame changes the settings, deals the
 // chords, writes them into the table nobody plays from, and offers it. tick takes the offer at its next pulse, and it
-// alone plays. What two of them share is one word, or is read and written between op1f_mask and op1f_unmask.
+// alone begins notes. It ends them too, but for a key let go while no pulse comes (let_go). What two of them share is one word, or is read and written between op1f_mask and op1f_unmask.
 // The page is birds.h, the birds on wires picked.
 #include "build_r6e_card.h"
 #include "../render/render_int.h"
@@ -17,6 +18,10 @@
 using namespace renfield;
 
 extern "C" const Op1fCard op1f_card_wren OP1F_NAMED("op1f_card_wren");
+extern "C" int op1f_tape_now(Op1fTapeNow* now) OP1F_NAMED("op1f_tape_now") __attribute__((weak));     // from base 71 on
+#ifndef COUNTS_IN                                           // the checks on a computer bring their own
+#define COUNTS_IN (*(const volatile unsigned char*)0x84c680d4u)     // not 0 while a recording counts in, on OS 1.7.3: the base reads it too, and hands it to no pack
+#endif
 static const char LOG_FILE[] = "op1f/wren.cpp", KEPT[] = "wren_op1f";         // tapes hold their settings under this name, so it never changes
 enum { SYNTH_HOST = 0, RING = 64, KEYBOARD = 24, SEARCH_A_FRAME = 12 };
 
@@ -45,6 +50,8 @@ static Table* volatile live;                                // tick's; frame rea
 static volatile u32 again;                                  // frame to tick: keys to strike once more, a bit each
 static volatile u32 fresh, held, turned[4], shifted[4], told_load, told_made;     // held: a bit a chord key that is down
 static volatile u32 struck, sounding[4], rang[4];           // struck: a bit a chord key pressed since the last frame. sounding: a bit a note. rang: one begun since then
+static volatile u32 ticked_at;                              // op1f_ms at the last pulse
+static volatile u32 joined;                                 // tick to frame: where in the half bar the arp's beat was found again, plus 1
 static volatile int last = -1;                              // the chord key pressed last
 static struct { volatile u32 head, tail; struct { u8 k, down; } e[RING]; } presses;                    // key to tick
 static struct { volatile u32 head, tail; struct { u8 does; signed char last; unsigned short held; } e[RING]; } orders;       // key to frame
@@ -80,6 +87,69 @@ static void takes_over(int k, Out& out) {
     arps.renew = true;
 }
 
+// ---- the arp's beat ----
+// While the tape plays the arp's steps are counted from where play was pressed, over half a bar, the shortest stretch every
+// rate goes into. The clock says where in an eighth that is, and only what the tape has rolled says which eighth. The mark
+// is where the beat stood when the tape had rolled so many blocks. frame notes it while the tape stands, whether Wren is
+// on or not, and tick at each pulse it follows the tape. Masked. The way of it is Frank's (pack/frank.cpp).
+enum { UNKNOWN, STOOD, FOLLOWED };                          // STOOD: at the beat's start, for the next play
+static struct { u32 how, blocks, at, pulse; } mark;
+static u32 follows, skew, last_tempo; static bool joins, other_tempo, counted;       // tick's: pulses since play that it has followed the tape, up to 255; how far the clock was set back from the beat; whether it was switched on since it last did, and the tempo had changed by then; whether a recording counted in at the last pulse
+
+// The pulses in so many blocks of the tape: blocks * 64 * tempo / 2756250, with 64 frames to a block, 44,100 of them a
+// second, 96 pulses to the quarter and a tempo in hundredths. Done a bit at a time: the product is longer than a word.
+static u32 pulses_in(u32 blocks, u32 tempo) {
+    enum { WHOLE = 2756250 };
+    u32 whole = 0, rest = 0, each = tempo * 64;
+    for (int bit = 31; bit >= 0; bit--) { rest = rest * 2 + (blocks >> bit & 1 ? each : 0); whole *= 2; if (rest >= (u32)WHOLE) { rest -= WHOLE; whole++; } if (rest >= (u32)WHOLE) { rest -= WHOLE; whole++; } }
+    return whole + (rest * 2 >= (u32)WHOLE);
+}
+inline u32 over(u32 v, u32 by) { return v - draw::udiv(v, by) * by; }
+// Where the beat is now, had Wren never missed a pulse. The clock's count is the finer of the two, so the nearest place
+// that fits it is taken. If the clock is more than NEAR away, a key or another sequencer has set it back, and the tape has
+// the last word. That isn't so where the tape can be the one that is out: a tempo that changed, or one only measured.
+static u32 where_now(const Op1fTick* now, u32 blocks, bool tempo_changed) {
+    enum { NEAR = 6 };
+    u32 at = over(mark.at + over(pulses_in(blocks - mark.blocks, now->tempo), arp::BEAT), arp::BEAT);
+    const i32 off = (i32)over(at + 4 * 48 - now->pulse + mark.pulse + 4 * 48 - mark.at + 24, 48) - 24;
+    if (tempo_changed || now->clock == (unsigned)OP1F_CLOCK_MIDI || (off <= NEAR && off >= -NEAR)) at = over(at + arp::BEAT - (u32)off, arp::BEAT);
+    return at;
+}
+static void keep_time(const Op1fTick* now, bool begin) {
+    enum { JUST = 12, FEW = 40 };                           // the clock can be set back this many pulses after play. FEW: blocks, fewer than two pulses take at any tempo
+    const bool rolling = now->clock != (unsigned)OP1F_CLOCK_OWN, midi = now->clock == (unsigned)OP1F_CLOCK_MIDI, jumped = now->jumped != 0, changed = last_tempo != now->tempo;
+    last_tempo = now->tempo;
+    if (begin) { joins = true; other_tempo = changed; follows = 0; }
+    Op1fTapeNow t; t.bytes = sizeof t; t.flags = t.blocks = 0;
+    const bool said = &op1f_tape_now && !op1f_tape_now(&t), counts = rolling && COUNTS_IN != 0;
+    if (!rolling || !said || counts || !(t.flags & (u32)OP1F_TAPE_PLAYS)) {      // no tape to follow: the clock that leads, or its own
+        arps.clock(rolling, jumped, now->pulse); follows = skew = 0; joins = false; counted = counts; return;
+    }
+    const u32 gone = t.blocks - mark.blocks;
+    // Pulses missed since the last one, or since play was pressed, as while a sound loads: the base marks the first one after them.
+    // At a first play the tape alone may show it, when the clock's count happens to follow on.
+    const bool missed = mark.how && gone > (u32)FEW && (jumped || (!follows && mark.how == (u32)STOOD && !midi && now->pulse)), set_back = follows > (u32)JUST && jumped;
+    // The first pulse after play, however late, or another machine started again.
+    const bool afresh = now->pulse == 0 && ((mark.how == (u32)STOOD && (midi || !joins)) || (midi && jumped));
+    if (!afresh && mark.how && (joins || missed || set_back)) {
+        const u32 at = where_now(now, t.blocks, joins ? other_tempo : changed);
+        skew = over(at + 48 - now->pulse, 48); arps.clock(true, false, over(now->pulse + skew, 48)); arps.at = at; joined = at + 1; follows = JUST;
+    } else if (!follows || jumped || (!midi && follows <= (u32)JUST && now->pulse == 0)) {
+        // Play was pressed. The clock starts with it, or its first pulse seen is a few in, or it is set back a few pulses on. Set back
+        // from 47 the base has no jump to tell of.
+        skew = 0; arps.clock(true, jumped, now->pulse);
+        // Where the clock didn't start with it, after a count-in or with another machine's, the eighth nearest to play is the first.
+        arps.at = (midi || counted) && now->pulse >= 24 ? arp::BEAT - 48 + now->pulse : now->pulse;
+    } else arps.clock(true, false, over(now->pulse + skew, 48));
+    joins = counted = false; if (follows < 255) follows++;
+    u32 was = op1f_mask(); mark.how = FOLLOWED; mark.blocks = t.blocks; mark.at = arps.at; mark.pulse = now->pulse; op1f_unmask(was);
+}
+static void note_standing() {                               // frame's
+    Op1fTapeNow t; t.bytes = sizeof t;
+    if (!&op1f_tape_now || op1f_tape_now(&t) || ((t.flags & (u32)OP1F_TAPE_PLAYS) && !COUNTS_IN)) return;
+    u32 was = op1f_mask(); mark.how = STOOD; mark.blocks = t.blocks; mark.at = mark.pulse = 0; op1f_unmask(was);
+}
+
 extern "C" void wren_run(unsigned host, unsigned how) OP1F_NAMED("wren_run");
 extern "C" void wren_run(unsigned host, unsigned) {
     if (host != (unsigned)SYNTH_HOST) return;
@@ -91,7 +161,7 @@ extern "C" void wren_tick(const Op1fTick* now) OP1F_NAMED("wren_tick");
 extern "C" void wren_tick(const Op1fTick* now) {
     if (now->bytes < 32u || now->host != (unsigned)SYNTH_HOST) return;
     // Wren is played by hand, so it plays whichever clock leads, the tape still or not. The pulses only tell it the time.
-    spare_us += now->us; u32 ms = by1000(spare_us); spare_us -= ms * 1000; now_ms += ms;
+    ticked_at = op1f_ms(); spare_us += now->us; u32 ms = by1000(spare_us); spare_us -= ms * 1000; now_ms += ms;
     u32 was = op1f_mask();
     if (ready) { live = ready; ready = 0; }
     u32 begin = fresh, strike_again = again; fresh = 0; again = 0;
@@ -99,7 +169,7 @@ extern "C" void wren_tick(const Op1fTick* now) {
     if (!player_ready) { player_ready = 1; player.init(op1f_ms() + 1); arps.init(); }
     if (begin) player.forget(), arps.forget();
     Out out; out.rolling = now->clock != (unsigned)OP1F_CLOCK_OWN; Unit unit;
-    arps.clock(out.rolling, now->jumped != 0, now->pulse);
+    keep_time(now, begin != 0);
     if (const Table* t = live) {
         if ((t->arp != 0) != (arps.on != 0)) change_over(t->arp != 0, out);
         if (t->arp) arps.pattern = (u8)(t->arp - 1);
@@ -125,6 +195,20 @@ extern "C" void wren_tick(const Op1fTick* now) {
     if (arps.on) arps.step(unit);
 }
 
+// Another machine's clock has stopped, so no pulse comes to end anything: a key let go ends its chord here, all but the
+// notes of chords still held. A note is ended by whoever clears its bit, so tick finds nothing left to end.
+static void let_go() {
+    enum { SILENT = 150 };                                  // ms without a pulse. The slowest tempo has one every 31
+    const u32 since = ticked_at; if (op1f_ms() - since < (u32)SILENT) return;
+    u32 stay[4] = {0, 0, 0, 0}; const u32 down = held;
+    for (int p = 0; p < PADS; p++) if ((down >> p & 1) && player.keys[p].down) { if (arps.on) return; for (int i = 0; i < player.keys[p].n; i++) { const int m = player.keys[p].v[i].note & 127; stay[m >> 5] |= 1u << (m & 31); } }
+    for (int m = 0; m < 128; m++) {
+        const u32 bit = 1u << (m & 31); if (!(sounding[m >> 5] & ~stay[m >> 5] & bit)) continue;
+        u32 was = op1f_mask(); const bool mine = ticked_at == since && (sounding[m >> 5] & bit); if (mine) sounding[m >> 5] = sounding[m >> 5] & ~bit; op1f_unmask(was);
+        if (mine) op1f_note_off(&op1f_card_wren, (unsigned)m, 0);
+    }
+}
+
 // Every key of the keyboard while the sequencer is on is Wren's, down and up. Off, the keys play the synth as ever.
 extern "C" int wren_key(const Op1fKey* e) OP1F_NAMED("wren_key");
 extern "C" int wren_key(const Op1fKey* e) {
@@ -138,6 +222,7 @@ extern "C" int wren_key(const Op1fKey* e) {
         u32 t = orders.tail; if (t - orders.head < (u32)RING) { orders.e[t & (RING - 1)].does = (u8)does; orders.e[t & (RING - 1)].last = (signed char)last; orders.e[t & (RING - 1)].held = (unsigned short)held; orders.tail = t + 1; }
     }
     op1f_unmask(was);
+    if (does < PADS) let_go();
     return 1;
 }
 extern "C" void wren_shown(unsigned where, unsigned how) OP1F_NAMED("wren_shown");
@@ -328,6 +413,8 @@ extern "C" void wren_frame(const Op1fFrame* now) {
     if (now->bytes < 40u) return;
     if (!mine_.started) { mine_.started = 1; mine_.bank = BANK_ROWS; mine_.shown = -1; first(); search(); mine_.load_waits = 1; for (int i = 0; i < 4; i++) { mine_.turned[i] = turned[i]; mine_.shifted[i] = shifted[i]; } }
     if (!mine_.stood && op1f_page_stand_in(&op1f_card_wren, 0, 0)) { mine_.stood = 1; op1f_log(3, LOG_FILE, 1, "wren: its page stands in for the sequencer's screen"); }
+    note_standing();
+    if (joined) { op1f_log(3, LOG_FILE, 4, "wren: found the tape's beat again, %u pulses into the half bar", (unsigned)joined - 1); joined = 0; }
     if (told_load) { told_load = 0; mine_.load_waits = 1; }
     if (mine_.load_waits && tape_loaded()) search();
     bool write = false;

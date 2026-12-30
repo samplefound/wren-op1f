@@ -67,7 +67,12 @@ static void copy_squares(i32 square, u32 rows) {    // the still picture back ov
 // Begins a part of the still picture again: black, and what is drawn from here to home() goes on it.
 static void begin_still(i32 x0, i32 y0, i32 x1, i32 y1) {
     afresh(); page = still; marks = changed; mark(x0, y0, x1, y1); marks = stilled;
-    u32 gone = (1u << (y1 >> 3)) - (1u << ((y0 + 7) >> 3)); for (i32 x = (x0 + 7) >> 3; x < x1 >> 3; x++) stilled[x] &= ~gone;     // squares wholly inside
+#ifdef SHORT_STILLS                                         // a still that fills no whole square. None of Frank's is one, so his pack stays the tested one, byte for byte
+    const i32 top = (y0 + 7) >> 3, foot = y1 >> 3; u32 gone = top < foot ? (1u << foot) - (1u << top) : 0;
+#else
+    u32 gone = (1u << (y1 >> 3)) - (1u << ((y0 + 7) >> 3));
+#endif
+    for (i32 x = (x0 + 7) >> 3; x < x1 >> 3; x++) stilled[x] &= ~gone;     // squares wholly inside
     clip.x0 = x0; clip.y0 = y0; clip.x1 = x1; clip.y1 = y1;
     for (i32 y = y0; y < y1; y++) for (i32 x = x0; x < x1; x++) still[y * WIDE + x] = 0;
 }

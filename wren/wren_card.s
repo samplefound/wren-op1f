@@ -22,7 +22,7 @@ op1f_card_wren_level:
 .global op1f_card_wren
 .type op1f_card_wren, STT_OBJECT
 op1f_card_wren:
-    .long 0x44524143, 64, 7, 1
+    .long 0x44524143, 64, 7, 2
     .ascii "Wren"
     .fill 12, 1, 0
     .long wren_frame
