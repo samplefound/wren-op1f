@@ -1,8 +1,8 @@
 # Wren × OP-1 Field
 
-Finds a voice for every chord. For the OP-1 Field.
+Finds a voice for every chord.
 
-![Four birds on wires, one for each note of the chord](pictures/chord.png)
+![Five birds on wires, one for each note of the chord](pictures/chord.png)
 
 Wren puts sixteen chords on the keys and plays them on whichever synth sound you have up. It is a chord sequencer by Sample Found, made as a pack for [open-field](https://github.com/LaP0573/open-field), the unofficial add-on system for the OP-1 Field. [The manual](manual.md) says how to play it.
 
